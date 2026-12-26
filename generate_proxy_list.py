@@ -186,16 +186,21 @@ def fetch_proxies():
         else:
             datacenter += 1
 
-        # 输出格式与仓库原有 proxy.txt 一致：
-        # socks5://103.192.X.178:1080 入库时间：12-26 16:48 [家宽] 孟加拉国 达卡专区 达卡
-        parts = [f"{protocol}://{ip}:{port}"]
+        # 输出格式与上游原有 proxy.txt 完全一致，列要对齐：
+        #   代理地址左对齐占 33 列，入库时间从第 34 列开始，
+        #   入库时间后面用一个制表符，再写标签和位置。
+        #   例如（33 列 + 入库时间 + 制表符）：
+        #   socks5://103.192.X.178:1080    入库时间：12-26 16:48\t[家宽] [原生IP] 孟加拉国 达卡专区 达卡
+        #   socks5://47.252.47.39:1080       入库时间：12-26 16:17\t[机房] 美国 弗吉尼亚州 阿什本 — 阿里云
+        # 千万不要用单个空格连接，那样入库时间那一列会对不齐，看起来很乱。
+        proxy_addr = f"{protocol}://{ip}:{port}"
+        tag_text = " ".join(f"[{tag}]" for tag in tags)
+        tail = " ".join(part for part in (tag_text, location) if part)
         if stored_at:
-            parts.append(f"入库时间：{stored_at}")
-        for tag in tags:
-            parts.append(f"[{tag}]")
-        if location:
-            parts.append(location)
-        proxies.append(" ".join(parts))
+            line = f"{proxy_addr:<33}入库时间：{stored_at}\t{tail}"
+        else:
+            line = f"{proxy_addr:<33}\t{tail}"
+        proxies.append(line.rstrip())
 
     print(f"解析到可用代理: {len(proxies)} 条（家宽带 X: {residential} 条，机房完整 IP: {datacenter} 条）")
     print(f"机房 IP 被遮住（X）: {masked_datacenter} 条")
@@ -214,12 +219,16 @@ def fetch_proxies():
 
 
 def save_to_file(proxies, filename=OUTPUT_FILE):
-    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    # 文件头时间用北京时间（UTC+8），和上游原有格式一致。
+    # GitHub Actions 的机器是 UTC 时间，直接用 datetime.now() 会比北京时间慢 8 小时。
+    from datetime import timezone, timedelta
+
+    now = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M:%S")
     with open(filename, "w", encoding="utf-8") as f:
         f.write(f"# 代理列表更新时间: {now}\n")
         f.write(f"# 总计: {len(proxies)} 个代理\n")
-        f.write(f"# 数据来源: {LIST_URL}\n")
-        f.write("# 说明：家宽代理 IP 第三段为 X 是网站原样显示，属正常；机房代理为完整 IP\n\n")
+        f.write("# 实时抓取于免费公共代理池: https://proxy-socks5.com\n")
+        f.write("# 最好用的代理资源\n\n")
         for proxy in proxies:
             f.write(f"{proxy}\n")
     print(f"代理列表已保存到 {filename}，共 {len(proxies)} 条")
